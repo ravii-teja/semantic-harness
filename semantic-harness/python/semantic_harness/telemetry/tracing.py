@@ -15,6 +15,25 @@ from typing import Any, Dict, Iterator, List, Optional
 import uuid
 
 
+class GenAIAttributes:
+    """OpenTelemetry Semantic Conventions for Generative AI & Procedural Execution (SH-014)."""
+    SYSTEM = "gen_ai.system"
+    OPERATION_NAME = "gen_ai.operation.name"
+    PROCEDURE_ID = "gen_ai.procedure.id"
+    PROCEDURE_VERSION = "gen_ai.procedure.version"
+    PROCEDURE_TENANT_ID = "gen_ai.procedure.tenant_id"
+    PROCEDURE_SIDE_EFFECT = "gen_ai.procedure.side_effect"
+    DECISION_REUSED = "gen_ai.decision.reused"
+    DECISION_STATUS = "gen_ai.decision.status"
+    DECISION_REASON = "gen_ai.decision.rejection_reason"
+    TOKENS_BYPASSED = "gen_ai.tokens.bypassed"
+    COST_AVOIDED_USD = "gen_ai.cost.avoided_usd"
+    LATENCY_SAVED_MS = "gen_ai.latency.saved_ms"
+    VERIFIER_PASSED = "gen_ai.verifier.passed"
+    VERIFIER_HOLDOUTS = "gen_ai.verifier.holdout_count"
+    ISOLATION_SANDBOX = "gen_ai.execution.sandbox"
+
+
 class Span:
     """Represents a discrete execution span within an agentic pipeline."""
 
@@ -39,6 +58,46 @@ class Span:
     def set_attribute(self, key: str, value: Any) -> None:
         """Assign a span attribute key-value pair."""
         self.attributes[key] = value
+
+    def record_procedural_decision(
+        self,
+        reused: bool,
+        procedure_id: Optional[str] = None,
+        tenant_id: Optional[str] = None,
+        side_effect: Optional[str] = None,
+        status: Optional[str] = None,
+        rejection_reason: Optional[str] = None,
+        tokens_bypassed: int = 0,
+        cost_avoided_usd: float = 0.0,
+    ) -> None:
+        """Record standard OpenTelemetry GenAI procedural execution attributes (SH-014)."""
+        self.set_attribute(GenAIAttributes.SYSTEM, "semantic-harness")
+        self.set_attribute(GenAIAttributes.DECISION_REUSED, reused)
+        if procedure_id:
+            self.set_attribute(GenAIAttributes.PROCEDURE_ID, procedure_id)
+        if tenant_id:
+            self.set_attribute(GenAIAttributes.PROCEDURE_TENANT_ID, tenant_id)
+        if side_effect:
+            self.set_attribute(GenAIAttributes.PROCEDURE_SIDE_EFFECT, side_effect)
+        if status:
+            self.set_attribute(GenAIAttributes.DECISION_STATUS, status)
+        if rejection_reason:
+            self.set_attribute(GenAIAttributes.DECISION_REASON, rejection_reason)
+        if tokens_bypassed > 0:
+            self.set_attribute(GenAIAttributes.TOKENS_BYPASSED, tokens_bypassed)
+        if cost_avoided_usd > 0.0:
+            self.set_attribute(GenAIAttributes.COST_AVOIDED_USD, cost_avoided_usd)
+
+    def record_verification_evidence(
+        self,
+        passed: bool,
+        holdouts_count: int,
+        adversarial_passed: bool,
+    ) -> None:
+        """Record verification telemetry on span."""
+        self.set_attribute(GenAIAttributes.VERIFIER_PASSED, passed)
+        self.set_attribute(GenAIAttributes.VERIFIER_HOLDOUTS, holdouts_count)
+        self.set_attribute("gen_ai.verifier.adversarial_passed", adversarial_passed)
 
     def add_event(self, name: str, attributes: Optional[Dict[str, Any]] = None) -> None:
         """Add an event timestamped to this span."""

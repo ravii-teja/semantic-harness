@@ -271,6 +271,7 @@ def compute_mcnemar(correct_a: list[bool], correct_b: list[bool]) -> tuple[float
 
 def run_ablation(workload: list[TaskInstance], model_name: str = "Qwen/Qwen2.5-Coder-3B-Instruct") -> dict[str, Any]:
     """Execute all 5 ablation configurations on identical workload."""
+    print(f"🔬 [SIMULATED MODEL ABLATION] Evaluating procedural reuse against calibrated empirical SLM parameters ({model_name})...")
     llm = MockLLM(model_name=model_name)
     c2c = C2CValidator()
 

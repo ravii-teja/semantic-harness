@@ -2,6 +2,25 @@
 
 All notable changes to **Semantic Harness** follow [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] — 2026-11-15
+
+### Added
+- **Verified Procedural Execution Infrastructure (Blueprint v2.0)**:
+  - **Isolated Execution Sandbox (`execution.isolated` & `repl.py`) — SH-001**: Subprocess isolation (`python -I`), hard process group termination (`SIGKILL`) on timeout, and clean-room environment scrubbing of sensitive ambient tokens and cloud keys (`AWS_`, `OPENAI_`, `KEY`, `TOKEN`, `PASSWORD`).
+  - **Fail-Closed Contract Gate (`memory.procedural`) — SH-002**: Strict fail-closed semantics denying reuse when required context (schema fingerprints, tool signatures, environment keys, tenant IDs, permissions) is missing or mismatched (`ReuseStatus.MISSING_REQUIRED_CONTEXT`).
+  - **Tenant Boundary & Multi-Tenant Isolation (`memory.procedural`) — SH-003**: Mandatory tenant context across procedural lookup, fuzzy vector index, and explanation audits. Cross-tenant access strictly returns `ReuseStatus.TENANT_MISMATCH`.
+  - **Typed Procedure IR v1 & Side-Effect Classification (`core.ir`) — SH-006 & SH-010**: Canonical `ProcedureIR` schema with deterministic SHA-256 artifact digest, execution policies, and fine-grained side-effect taxonomy (`pure`, `read`, `idempotent_write`, `non_idempotent_write`, `irreversible`). Automated reuse is strictly restricted to `pure` and `read`.
+  - **Trajectory Compiler v1 (`compiler.trace_compiler`) — SH-007**: Parameter induction compiling execution traces into parameterized procedure IR executing on unseen inputs without LLM calls.
+  - **Independent Verifier (`verifier.independent`) — SH-008**: Evaluates holdout functional cases and adversarial tests, producing cryptographic `VerificationEvidence`.
+  - **Lifecycle State Machine & Promotion Gates (`core.lifecycle`) — SH-009**: Enforces `COMPILED -> TESTED -> VERIFIED -> SHADOW -> ACTIVE` transitions; rejects promotion without verification evidence; forbids automated promotion of mutating procedures; handles revocation.
+  - **Deterministic Policy Adapters (`security.policy`) — SH-011**: Abstract `BasePolicyEngine` with fail-closed safety, `LocalRulePolicyEngine`, `OPAPolicyEngine`, and `CedarPolicyEngine` integrated into procedural memory lookup.
+  - **LangGraph Adapter (`adapters.langgraph`) — SH-012**: `ProceduralNodeInterceptor` and `wrap_langgraph_node` for sync and async LangGraph nodes, bypassing expensive node LLMs on verified plan hits while capturing trajectories on misses.
+  - **Model Context Protocol (MCP 2026-07-28) Adapter (`adapters.mcp`) — SH-013**: Protocol negotiation, untrusted tool description sanitization against prompt injection, strict tool name regex, and per-call authorization checks.
+  - **OpenTelemetry GenAI Semantic Conventions (`telemetry.tracing`) — SH-014**: Standard `gen_ai.procedure.*`, `gen_ai.decision.*`, `gen_ai.tokens.bypassed`, and `gen_ai.verifier.*` attributes.
+  - **Reproducible Benchmark Harness (`experiments/run_real_benchmarks.py`) — SH-005**: Hardened benchmark runner separating `--mode live` (with upfront connectivity probe and no fake fallback constants) from `--mode synthetic` (with empirical 95% bootstrap confidence intervals).
+  - **Cross-Language Intent Parity**: Synchronized TypeScript `hashIntent()` in `npm/src/memory/procedural.ts` to SHA-256 matching Python's 16-hex digest.
+  - **CI Test Runner Masking Removal — SH-004**: Removed `2>/dev/null || true` from npm test script, ensuring strict test verification.
+
 ## [0.3.0] — 2026-10-16
 
 ### Added

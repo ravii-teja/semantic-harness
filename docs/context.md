@@ -1,6 +1,6 @@
 # Semantic Harness: System Context & Architecture Overview
 
-> **Document Version:** 0.3.0  
+> **Document Version:** 0.4.0  
 > **Target Path:** `docs/context.md`  
 > **Source Base:** `semantic-harness` monorepo (`python/`, `npm/`, `.github/workflows/`, `website/`)  
 > **Author & Research:** Bankupalli Ravi Teja | Zenodo DOI: [10.5281/zenodo.19414309](https://zenodo.org/records/19414309)
@@ -8,6 +8,22 @@
 ---
 
 ## 0. Chronological System Updates (Latest First)
+
+### [2026-11-15] Version 0.4.0 — Verified Procedural Execution Infrastructure (Enterprise Blueprint v2.0)
+- **Subprocess Execution Sandbox (`execution/isolated.py`, `repl.py`) — SH-001**: Hardened execution engine replacing in-process `eval`/`exec` and thread timeouts with `IsolatedExecutor`. Uses isolated Python subprocesses (`python -I`), hard process group termination (`SIGKILL`) on timeout, and environment scrubbing stripping sensitive credentials (`AWS_`, `OPENAI_`, `KEY`, `TOKEN`, `PASSWORD`).
+- **Fail-Closed Precondition & Contract Gate (`memory/procedural.py`) — SH-002**: Hardened `ProcedurePrecondition.matches()` to deny reuse if required context (schema fingerprint, tool signature, environment keys, tenant ID, caller permissions) is omitted or mismatched, returning `ReuseStatus.MISSING_REQUIRED_CONTEXT`.
+- **Tenant Boundary & Multi-Tenant Isolation (`memory/procedural.py`) — SH-003**: Enforced tenant-scoped isolation across compilation, cache lookup, fuzzy vector search, and explanation audits. Cross-tenant access strictly returns `ReuseStatus.TENANT_MISMATCH`.
+- **Typed Procedure IR v1 & Side-Effect Classification (`core/ir.py`) — SH-006 & SH-010**: Canonical `ProcedureIR` schema with deterministic SHA-256 artifact digest and explicit side-effect taxonomy (`pure`, `read`, `idempotent_write`, `non_idempotent_write`, `irreversible`). Automated reuse is strictly restricted to `pure` and `read`.
+- **Trajectory Compiler v1 (`compiler/trace_compiler.py`) — SH-007**: Parameter induction compiling execution traces into parameterized procedure IR executing on unseen inputs without LLM calls.
+- **Independent Verifier (`verifier/independent.py`) — SH-008**: Evaluates holdout functional cases and adversarial tests, producing cryptographic `VerificationEvidence`.
+- **Lifecycle State Machine & Promotion Gates (`core/lifecycle.py`) — SH-009**: Enforces `COMPILED -> TESTED -> VERIFIED -> SHADOW -> ACTIVE` transitions; rejects promotion without verification evidence; forbids automated promotion of mutating procedures; handles revocation.
+- **Deterministic Policy Adapters (`security/policy.py`) — SH-011**: Abstract `BasePolicyEngine` with fail-closed safety, `LocalRulePolicyEngine`, `OPAPolicyEngine`, and `CedarPolicyEngine` integrated into procedural memory lookup.
+- **LangGraph Adapter (`adapters/langgraph.py`) — SH-012**: `ProceduralNodeInterceptor` and `wrap_langgraph_node` for sync and async LangGraph nodes, bypassing expensive node LLMs on verified plan hits while capturing trajectories on misses.
+- **Model Context Protocol (MCP 2026-07-28) Adapter (`adapters/mcp.py`) — SH-013**: Protocol negotiation, untrusted tool description sanitization against prompt injection, strict tool name regex, and per-call authorization checks.
+- **OpenTelemetry GenAI Semantic Conventions (`telemetry/tracing.py`) — SH-014**: Standard `gen_ai.procedure.*`, `gen_ai.decision.*`, `gen_ai.tokens.bypassed`, and `gen_ai.verifier.*` attributes.
+- **Reproducible Benchmark Harness (`experiments/run_real_benchmarks.py`) — SH-005**: Hardened benchmark runner separating `--mode live` (with upfront connectivity probe and no fake fallback constants) from `--mode synthetic` (with empirical 95% bootstrap confidence intervals).
+- **Cross-Language Intent Parity (`npm/src/memory/procedural.ts`)**: Synchronized TypeScript `hashIntent()` to SHA-256 matching Python's 16-hex digest.
+- **CI Test Runner Masking Removal — SH-004**: Removed `2>/dev/null || true` from npm test script, ensuring strict test verification.
 
 ### [2026-10-16] Version 0.3.0 — Enterprise Multi-Cloud SDK & Fine-Grained RBAC Security Framework
 - **Immutable Security Context Model (`security/context.py`)**: Introduced `SecurityContext` as a frozen, immutable dataclass to prevent mid-turn privilege escalation within autonomous agent reasoning loops. Propagates `tenant_id`, `principal_id`, `roles`, fine-grained `permissions`, and resolved `cloud` backend across turns.

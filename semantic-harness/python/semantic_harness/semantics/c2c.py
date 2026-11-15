@@ -54,6 +54,11 @@ class ValidationResult(BaseModel):
     errors: list[str] = []
     retry_prompt: str = ""
 
+    @property
+    def parsed_data(self) -> Any:
+        """Alias for backward-compatibility with benchmark runners."""
+        return self.data
+
 # Alias for backwards compatibility
 C2CValidationResult = ValidationResult
 
@@ -93,12 +98,23 @@ class C2CValidator:
         self.max_retries = max_retries
         self._stats = {"validations": 0, "successes": 0, "failures": 0}
 
-    def validate(self, data: dict[str, Any], schema: type[T]) -> ValidationResult:
+    def validate(self, data: dict[str, Any] | str, schema: type[T]) -> ValidationResult:
         """
         Validate data against a Pydantic schema.
         Returns a ValidationResult with either the validated data or actionable errors.
         """
         self._stats["validations"] += 1
+        if isinstance(data, str):
+            try:
+                data = extract_json(data)
+            except Exception as e:
+                self._stats["failures"] += 1
+                return ValidationResult(
+                    valid=False,
+                    errors=[f"JSONParseError: {e}"],
+                    retry_prompt=f"Please provide valid JSON matching the schema. Error: {e}",
+                )
+
         try:
             validated = schema(**data)
             self._stats["successes"] += 1

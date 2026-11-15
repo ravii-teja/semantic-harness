@@ -1,6 +1,6 @@
 {
   "name": "@ravii-teja/semantic-harness",
-  "version": "0.2.6",
+  "version": "0.3.0",
   "description": "Cognitive middleware and procedural acceleration runtime for autonomous AI agents",
   "publishConfig": {
     "access": "public"
@@ -19,7 +19,7 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "node --test dist/**/*.test.js 2>/dev/null || true",
+    "test": "node --test 'dist/**/*.test.js'",
     "prepublishOnly": "npm run typecheck && npm run build"
   },
   "keywords": [

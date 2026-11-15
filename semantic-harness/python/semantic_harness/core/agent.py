@@ -28,6 +28,9 @@ class AgentConfig(BaseModel):
     enable_tools: bool = True
     execution_strategy: str = "tools"  # "tools" | "codeact"
     repl_timeout: float = 10.0
+    tenant_id: str = "__default__"
+    compile_trajectories: bool = True
+    isolated_execution: bool = True
 
 
 class Agent:
@@ -73,6 +76,12 @@ class Agent:
         self.short_term = ShortTermMemory(max_items=self.config.context_budget)
         self.long_term = LongTermMemory(self.config.ltm_db_path)
         self.procedural = ProceduralMemory()
+
+        # Compilation & Lifecycle subsystems
+        from semantic_harness.compiler.trace_compiler import TrajectoryCompiler
+        from semantic_harness.core.lifecycle import LifecycleManager
+        self.compiler = TrajectoryCompiler()
+        self.lifecycle = LifecycleManager()
 
         # Set system prompt from class docstring
         system_prompt = self.__class__.__doc__ or "You are a helpful AI agent."

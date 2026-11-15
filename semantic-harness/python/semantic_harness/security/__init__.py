@@ -50,18 +50,38 @@ from semantic_harness.security.decorators import (
     PermissionDeniedError,
     require_permission,
 )
+from semantic_harness.security.policy import (
+    BasePolicyEngine,
+    CedarPolicyEngine,
+    LocalRulePolicyEngine,
+    OPAPolicyEngine,
+    PolicyDecision,
+    PolicyEvaluationResult,
+    PolicyRequest,
+    get_policy_engine,
+    set_policy_engine,
+)
 
 __all__ = [
     "ANONYMOUS_CONTEXT",
     "SYSTEM_CONTEXT",
     "AuthConfig",
     "AuthResolver",
+    "BasePolicyEngine",
+    "CedarPolicyEngine",
+    "LocalRulePolicyEngine",
+    "OPAPolicyEngine",
     "Permission",
     "PermissionDeniedError",
+    "PolicyDecision",
+    "PolicyEvaluationResult",
+    "PolicyRequest",
     "Role",
     "SecurityContext",
     "expand_permissions",
+    "get_policy_engine",
     "get_resolver",
     "require_permission",
     "resolve",
+    "set_policy_engine",
 ]

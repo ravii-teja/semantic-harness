@@ -64,6 +64,7 @@ from semantic_harness.providers import (
     get_provider,
 )
 from semantic_harness.telemetry import (
+    GenAIAttributes,
     MetricsCollector,
     get_metrics_collector,
     SemanticTracer,
@@ -98,6 +99,56 @@ from semantic_harness.security import (
 from semantic_harness.cloud import (
     CloudFactory,
     get_cloud,
+)
+from semantic_harness.core.ir import (
+    ExecutionPolicy,
+    PostconditionContract,
+    PreconditionContract,
+    ProcedureIR,
+    ProcedureLifecycle,
+    ProcedureStep,
+    RiskTier,
+    SideEffectClass,
+)
+from semantic_harness.compiler.trace_compiler import (
+    AgentTrace,
+    TraceStep,
+    TrajectoryCompiler,
+)
+from semantic_harness.verifier.independent import (
+    IndependentVerifier,
+    TestCase,
+    VerificationEvidence,
+    VerificationTestCase,
+)
+from semantic_harness.core.lifecycle import (
+    LifecycleManager,
+    PromotionError,
+)
+from semantic_harness.execution.isolated import (
+    IsolatedExecutionResult,
+    IsolatedExecutor,
+)
+from semantic_harness.adapters import (
+    MCPAdapter,
+    MCPAuthorizationError,
+    MCPToolDefinition,
+    MCPValidationError,
+    ProceduralNodeInterceptor,
+    default_intent_extractor,
+    sanitize_tool_description,
+    wrap_langgraph_node,
+)
+from semantic_harness.security.policy import (
+    BasePolicyEngine,
+    CedarPolicyEngine,
+    LocalRulePolicyEngine,
+    OPAPolicyEngine,
+    PolicyDecision,
+    PolicyEvaluationResult,
+    PolicyRequest,
+    get_policy_engine,
+    set_policy_engine,
 )
 
 
@@ -169,6 +220,7 @@ __all__ = [
     "SemanticTracer",
     "Span",
     "get_tracer",
+    "GenAIAttributes",
     "SemanticHarnessMiddleware",
     "procedural_route",
     "SQLDatabaseTool",
@@ -190,4 +242,46 @@ __all__ = [
     # Multi-Cloud SDK
     "CloudFactory",
     "get_cloud",
+    # Procedure IR & Side-Effect Contracts (SH-006 & SH-010)
+    "ProcedureIR",
+    "ProcedureStep",
+    "PreconditionContract",
+    "PostconditionContract",
+    "ExecutionPolicy",
+    "ProcedureLifecycle",
+    "SideEffectClass",
+    "RiskTier",
+    # Trajectory Compiler & Verification (SH-007 & SH-008)
+    "TrajectoryCompiler",
+    "AgentTrace",
+    "TraceStep",
+    "IndependentVerifier",
+    "TestCase",
+    "VerificationTestCase",
+    "VerificationEvidence",
+    # Lifecycle & Promotion (SH-009)
+    "LifecycleManager",
+    "PromotionError",
+    # Isolated Execution Sandbox (SH-001)
+    "IsolatedExecutor",
+    "IsolatedExecutionResult",
+    # Adapters (SH-012 & SH-013)
+    "ProceduralNodeInterceptor",
+    "wrap_langgraph_node",
+    "default_intent_extractor",
+    "MCPAdapter",
+    "MCPToolDefinition",
+    "MCPValidationError",
+    "MCPAuthorizationError",
+    "sanitize_tool_description",
+    # Policy Engines (SH-011)
+    "BasePolicyEngine",
+    "LocalRulePolicyEngine",
+    "OPAPolicyEngine",
+    "CedarPolicyEngine",
+    "PolicyDecision",
+    "PolicyRequest",
+    "PolicyEvaluationResult",
+    "get_policy_engine",
+    "set_policy_engine",
 ]

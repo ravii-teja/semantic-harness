@@ -84,10 +84,12 @@ class PythonREPL:
         restrict_builtins: bool = True,
         sandbox: bool | None = None,
         allowed_imports: set[str] | None = None,
+        isolated: bool = False,
     ):
         self.default_timeout = timeout if timeout is not None else default_timeout
         self.restrict_builtins = sandbox if sandbox is not None else restrict_builtins
         self.allowed_imports = allowed_imports or self.ALLOWED_IMPORTS
+        self.isolated = isolated
         self._namespace: dict[str, Any] = {}
         if self.restrict_builtins:
             self._namespace["__builtins__"] = dict(_SAFE_BUILTINS)
@@ -97,6 +99,8 @@ class PythonREPL:
         if locals:
             self._namespace.update(locals)
         self._history: list[REPLResult] = []
+        from semantic_harness.execution.isolated import IsolatedExecutor
+        self._isolated_executor = IsolatedExecutor(default_timeout=self.default_timeout)
 
     def _check_ast(self, code: str) -> str | None:
         """Returns error string if code contains blocked constructs."""
@@ -153,6 +157,24 @@ class PythonREPL:
                 )
                 self._history.append(result)
                 return result
+        if self.isolated:
+            iso_res = self._isolated_executor.execute(
+                code=code,
+                timeout=timeout_val,
+                inputs=self.locals,
+            )
+            repl_res = REPLResult(
+                code=code,
+                output=iso_res.output,
+                error=iso_res.error,
+                return_value=iso_res.return_value,
+                execution_time_ms=iso_res.execution_time_ms,
+                success=iso_res.success,
+                locals=self.locals,
+            )
+            self._history.append(repl_res)
+            return repl_res
+
         q: queue.Queue[tuple[str, str | None, Any, float, bool]] = queue.Queue()
 
         def _worker():

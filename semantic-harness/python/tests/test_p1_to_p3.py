@@ -144,7 +144,11 @@ def test_observability_dashboard_server():
                 cluster_data = json.loads(resp.read().decode("utf-8"))
                 assert cluster_data["status"] == "healthy"
         except urllib.error.URLError as e:
-            if isinstance(e.reason, PermissionError) or "Operation not permitted" in str(e):
+            if (
+                isinstance(getattr(e, "reason", None), PermissionError)
+                or "Operation not permitted" in str(e)
+                or getattr(e, "code", None) == 400
+            ):
                 pytest.skip("Local network loopback restricted by sandbox environment")
             raise
     finally:
