@@ -11,13 +11,23 @@ from semantic_harness.adapters.mcp import (
     MCPValidationError,
     sanitize_tool_description,
 )
+from semantic_harness.adapters.mcp_server import (
+    MCPProxy,
+    MCPServerRuntime,
+    SubprocessMCPTransport,
+    create_mcp_asgi_app,
+)
 
 __all__ = [
     "MCPAdapter",
     "MCPAuthorizationError",
+    "MCPProxy",
+    "MCPServerRuntime",
     "MCPToolDefinition",
     "MCPValidationError",
     "ProceduralNodeInterceptor",
+    "SubprocessMCPTransport",
+    "create_mcp_asgi_app",
     "default_intent_extractor",
     "sanitize_tool_description",
     "wrap_langgraph_node",

@@ -1,18 +1,29 @@
 """
 OpenTelemetry-compatible tracing infrastructure for Semantic Harness.
 
-Provides hierarchical span tracking, context managers, and JSON/dict exports
-for observability in production agentic pipelines.
+Bridges `SemanticTracer` directly to the official `opentelemetry-api` / `opentelemetry-sdk`
+when installed (for OTLP export to Langfuse, Arize Phoenix, Datadog, Grafana, Jaeger),
+while maintaining thread-safe in-memory span storage and JSON export.
 """
 
 from __future__ import annotations
 
-from contextlib import contextmanager
 import json
 import threading
 import time
-from typing import Any, Dict, Iterator, List, Optional
 import uuid
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Optional
+
+try:
+    from opentelemetry import trace as otel_trace
+    from opentelemetry.trace import Status, StatusCode
+    HAS_OTEL_API = True
+except ImportError:  # pragma: no cover
+    otel_trace = None  # type: ignore[assignment]
+    Status = None  # type: ignore[assignment, misc]
+    StatusCode = None  # type: ignore[assignment]
+    HAS_OTEL_API = False
 
 
 class GenAIAttributes:
@@ -44,6 +55,7 @@ class Span:
         span_id: str,
         parent_id: Optional[str] = None,
         attributes: Optional[Dict[str, Any]] = None,
+        otel_span: Any = None,
     ) -> None:
         self.name: str = name
         self.trace_id: str = trace_id
@@ -54,10 +66,19 @@ class Span:
         self.status: str = "UNSET"
         self.attributes: Dict[str, Any] = attributes.copy() if attributes else {}
         self.events: List[Dict[str, Any]] = []
+        self._otel_span: Any = otel_span
 
     def set_attribute(self, key: str, value: Any) -> None:
         """Assign a span attribute key-value pair."""
         self.attributes[key] = value
+        if self._otel_span is not None:
+            try:
+                if isinstance(value, (bool, str, int, float)):
+                    self._otel_span.set_attribute(key, value)
+                else:
+                    self._otel_span.set_attribute(key, str(value))
+            except Exception:
+                pass
 
     def record_procedural_decision(
         self,
@@ -106,11 +127,24 @@ class Span:
             "timestamp": time.time(),
             "attributes": attributes or {},
         })
+        if self._otel_span is not None:
+            try:
+                self._otel_span.add_event(name, attributes=attributes or {})
+            except Exception:
+                pass
 
     def finish(self, status: str = "OK") -> None:
         """Mark span complete with status OK or ERROR."""
         self.end_time = time.time()
         self.status = status
+        if self._otel_span is not None:
+            try:
+                if Status is not None and StatusCode is not None:
+                    code = StatusCode.OK if status == "OK" else StatusCode.ERROR
+                    self._otel_span.set_status(Status(code))
+                self._otel_span.end()
+            except Exception:
+                pass
 
     @property
     def duration_seconds(self) -> float:
@@ -135,13 +169,23 @@ class Span:
 
 
 class SemanticTracer:
-    """Thread-safe tracer for tracking spans and execution context."""
+    """Thread-safe tracer bridging to official OpenTelemetry API when installed."""
 
-    def __init__(self, service_name: str = "semantic-harness") -> None:
+    def __init__(
+        self,
+        service_name: str = "semantic-harness",
+        use_otel_sdk: bool = True,
+    ) -> None:
         self.service_name: str = service_name
+        self.use_otel_sdk: bool = use_otel_sdk and HAS_OTEL_API
         self._lock = threading.RLock()
         self._spans: List[Span] = []
         self._local = threading.local()
+        self._otel_tracer = (
+            otel_trace.get_tracer(service_name)
+            if self.use_otel_sdk and otel_trace is not None
+            else None
+        )
 
     def _get_current_span(self) -> Optional[Span]:
         stack = getattr(self._local, "span_stack", None)
@@ -162,7 +206,7 @@ class SemanticTracer:
         name: str,
         attributes: Optional[Dict[str, Any]] = None,
     ) -> Span:
-        """Start a new span."""
+        """Start a new span (mirrored to OpenTelemetry SDK if enabled)."""
         with self._lock:
             parent = self._get_current_span()
             trace_id = parent.trace_id if parent else uuid.uuid4().hex
@@ -173,12 +217,32 @@ class SemanticTracer:
             if attributes:
                 merged_attrs.update(attributes)
 
+            otel_span = None
+            if self._otel_tracer is not None:
+                try:
+                    parent_ctx = (
+                        otel_trace.set_span_in_context(parent._otel_span)
+                        if parent and parent._otel_span is not None and otel_trace is not None
+                        else None
+                    )
+                    otel_span = self._otel_tracer.start_span(
+                        name,
+                        context=parent_ctx,
+                        attributes={
+                            k: (v if isinstance(v, (bool, str, int, float)) else str(v))
+                            for k, v in merged_attrs.items()
+                        },
+                    )
+                except Exception:
+                    otel_span = None
+
             span = Span(
                 name=name,
                 trace_id=trace_id,
                 span_id=span_id,
                 parent_id=parent_id,
                 attributes=merged_attrs,
+                otel_span=otel_span,
             )
             self._spans.append(span)
             self._push_span(span)
@@ -217,6 +281,26 @@ class SemanticTracer:
         """Clear all recorded spans."""
         with self._lock:
             self._spans.clear()
+
+
+def configure_otlp_exporter(
+    endpoint: str = "http://localhost:4318/v1/traces",
+    headers: Optional[Dict[str, str]] = None,
+    service_name: str = "semantic-harness",
+) -> Any:
+    """Configure an OTLP HTTP TracerProvider on the OpenTelemetry SDK."""
+    from opentelemetry import trace
+    from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+    resource = Resource.create({"service.name": service_name})
+    provider = TracerProvider(resource=resource)
+    exporter = OTLPSpanExporter(endpoint=endpoint, headers=headers or {})
+    provider.add_span_processor(BatchSpanProcessor(exporter))
+    trace.set_tracer_provider(provider)
+    return provider
 
 
 _GLOBAL_TRACER: Optional[SemanticTracer] = None

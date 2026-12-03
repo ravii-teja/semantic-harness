@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import re
 from typing import Any
-from semantic_harness.core.loop import litellm
 
 from pydantic import BaseModel
 
 from semantic_harness.core.events import Event, EventType
+from semantic_harness.core.loop import litellm
 from semantic_harness.execution.repl import ExecutionResult, PythonREPL
-from semantic_harness.semantics.c2c import C2CValidator, extract_json
 from semantic_harness.providers.factory import get_provider
+from semantic_harness.semantics.c2c import C2CValidator, extract_json
 
 _CODE_FENCE_RE = re.compile(r"```(?:python|py)?\s*\n(.*?)```", re.DOTALL)
 
@@ -52,6 +52,7 @@ class CodeActStrategy:
             locals={"agent": self.agent},
             restrict_builtins=self.restrict_builtins,
             default_timeout=getattr(self.agent.config, "repl_timeout", 10.0),
+            isolated=getattr(self.agent.config, "isolated_execution", True),
         )
 
     def run(self, task: str, *, output_schema: type[BaseModel] | None = None) -> Any:

@@ -1,12 +1,13 @@
 from __future__ import annotations
+
 import ast
+import builtins
 import io
+import queue
+import threading
 import time
 import traceback
-import threading
-import queue
-import builtins
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -158,11 +159,26 @@ class PythonREPL:
                 self._history.append(result)
                 return result
         if self.isolated:
+            import json as _json
+            safe_inputs: dict[str, Any] = {}
+            for _k, _v in self.locals.items():
+                try:
+                    _json.dumps(_v)
+                    safe_inputs[_k] = _v
+                except Exception:
+                    # Expose non-JSON objects (like Agent) as lightweight read-only metadata
+                    safe_inputs[_k] = {"__type__": type(_v).__name__, "repr": str(_v)[:200]}
+
             iso_res = self._isolated_executor.execute(
                 code=code,
                 timeout=timeout_val,
-                inputs=self.locals,
+                inputs=safe_inputs,
             )
+            if iso_res.locals:
+                for _k, _v in iso_res.locals.items():
+                    if _k not in self._namespace or isinstance(self._namespace.get(_k), (dict, list, str, int, float, bool, type(None))):
+                        self._namespace[_k] = _v
+
             repl_res = REPLResult(
                 code=code,
                 output=iso_res.output,

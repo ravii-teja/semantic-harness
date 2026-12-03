@@ -7,14 +7,13 @@ Enables autonomous agents to:
 """
 from __future__ import annotations
 
-import json
 import re
 import sqlite3
 import time
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
-from semantic_harness.memory.graph import Entity, GraphMemory, Triplet
+from semantic_harness.memory.graph import GraphMemory
 
 
 @dataclass
@@ -74,7 +73,6 @@ class SQLDatabaseTool:
         if isinstance(self.connection_or_dsn, str):
             if self.connection_or_dsn.startswith("postgresql://") or self.connection_or_dsn.startswith("postgres://"):
                 import psycopg2
-                from psycopg2.extras import RealDictCursor
                 conn = psycopg2.connect(self.connection_or_dsn)
                 conn.autocommit = True
                 return conn
@@ -173,7 +171,6 @@ class SQLDatabaseTool:
                     return SQLResult(success=False, error="Security violation: query comments and multiple statements forbidden.")
 
         conn = self._get_connection()
-        is_pg = hasattr(conn, "cursor_factory") or "psycopg" in str(type(conn))
 
         try:
             cur = conn.cursor()

@@ -8,7 +8,6 @@ for step latency, token consumption, cost, and procedural cache utilization.
 from __future__ import annotations
 
 import threading
-import time
 from typing import Any, Dict
 
 

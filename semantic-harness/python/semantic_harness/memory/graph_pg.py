@@ -7,8 +7,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
 
 from semantic_harness.memory.graph import Entity, Triplet
 

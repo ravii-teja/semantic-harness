@@ -5,6 +5,7 @@ import * as path from "path";
 import * as os from "os";
 import { HardwareDetector } from "./core/hardware.js";
 import { main as runCli } from "./cli.js";
+import { VERSION } from "./index.js";
 
 test("TypeScript HardwareDetector detects host environment", () => {
   const profile = HardwareDetector.detect();
@@ -32,7 +33,7 @@ test("TypeScript CLI handles version, hardware, and cache commands", () => {
   try {
     // 1. Version
     runCli(["version"]);
-    assert.ok(logs.some((l) => l.includes("0.2.6")));
+    assert.ok(logs.some((l) => l.includes(VERSION)));
 
     // 2. Hardware
     runCli(["hardware"]);

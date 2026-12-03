@@ -1,10 +1,10 @@
 # ⚡ Semantic Harness
 
 [![CI](https://github.com/ravii-teja/semantic-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/ravii-teja/semantic-harness/actions/workflows/ci.yml)
-[![PyPI version](https://img.shields.io/pypi/v/semantic-harness.svg?color=blue)](https://pypi.org/project/semantic-harness/0.2.4/)
+[![PyPI version](https://img.shields.io/pypi/v/semantic-harness.svg?color=blue)](https://pypi.org/project/semantic-harness/)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.19414309.svg)](https://zenodo.org/records/19414309)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests](https://img.shields.io/badge/tests-96%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/tests-222%20passed-brightgreen.svg)]()
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)]()
 
 > **Semantic middleware for AI agents.** Validate, remember, and accelerate across any framework, loop, or model.  
@@ -75,13 +75,37 @@ pip install "semantic-harness[huggingface]"
 # Apple Silicon Metal acceleration (Mac M-series)
 pip install "semantic-harness[mlx]"
 
+# MCP Server/Proxy, OpenTelemetry OTLP Bridge, & HTTP Proxy Gateway
+pip install "semantic-harness[mcp,otel,proxy]"
+
+# Enterprise RBAC + Multi-Cloud (GCP / AWS / Azure)
+pip install "semantic-harness[enterprise]"
+
 # All providers
 pip install "semantic-harness[all]"
 ```
 
 ---
 
-## ⚡ Quickstart: Drop-in Middleware
+## ⚡ Quickstart: Drop-in Middleware, Wrappers & CLI
+
+### 1. 1-Line OpenAI / Anthropic Wrapper & HTTP Proxy
+
+```python
+from openai import OpenAI
+from semantic_harness import wrap
+
+client = wrap(OpenAI())  # Zero-token procedural cache + C2C structured healing
+```
+
+```bash
+semantic-harness doctor                         # Verify sandbox, hardware & OTel
+semantic-harness replay ./session.jsonl         # Estimate ROI from production logs
+semantic-harness proxy --port 8787              # OpenAI-compatible caching gateway
+semantic-harness mcp serve --transport stdio    # Connectable MCP tool server
+```
+
+### 2. `@step` Decorator Middleware
 
 Wrap any existing agent function with `@step`. No restructuring needed:
 

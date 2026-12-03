@@ -8,7 +8,10 @@ from pydantic import BaseModel
 
 from semantic_harness.core.context import ContextAssembler
 from semantic_harness.core.events import EventBus
-from semantic_harness.core.hardware import HardwareDetector, HardwareProfile, get_default_local_model
+from semantic_harness.core.hardware import (
+    HardwareDetector,
+    HardwareProfile,
+)
 from semantic_harness.memory.long_term import LongTermMemory
 from semantic_harness.memory.procedural import ProceduralMemory
 from semantic_harness.memory.short_term import ShortTermMemory

@@ -2,7 +2,7 @@
 
 > **Target Path:** `docs/features.md`  
 > **Status:** Active Production Specifications & Product Architecture  
-> **Version:** 0.4.0 (Enterprise Blueprint v2.0)  
+> **Version:** 0.5.0 (Developer-Ready Ecosystem & Verified Procedural Runtime)  
 > **Related Architecture:** [`docs/context.md`](file:///Users/home/Development/harness/docs/context.md) | [`docs/rbac-and-cloud.md`](file:///Users/home/Development/harness/docs/rbac-and-cloud.md)
 
 ---
@@ -114,15 +114,17 @@ flowchart TD
 
 ---
 
-### Feature 1: Typed Procedure IR v1 & Trajectory Compiler (`core/ir.py`, `compiler/`)
+### Feature 1: Typed Procedure IR v1, Trajectory Compiler & Slot Extractor (`core/ir.py`, `compiler/`, `core/shadow.py`)
 
 - **Typed Procedure IR (`ProcedureIR`)**:
-  - Pydantic-backed declarative intermediate representation with deterministic SHA-256 artifact digests.
+  - Pydantic/dataclass-backed declarative intermediate representation with deterministic SHA-256 artifact digests.
   - Pinned tool versions, input/output schema digests, parameters, preconditions, postconditions, and cryptographic execution policies.
-- **Trace Induction Compiler (`TrajectoryCompiler`)**:
+- **Trace Induction Compiler (`TrajectoryCompiler`) & `SlotExtractor`**:
   - Inspects successful multi-step execution traces (`AgentTrace`).
-  - Automatically identifies literal occurrences of task inputs and induces reusable parameter bindings (`${param_name}`).
-  - Generates parameterized execution plans that execute on unseen parameter values without invoking an LLM.
+  - Automatically identifies literal occurrences of task inputs and induces reusable parameter bindings (`${param_name}`) as well as natural-language `ParameterTemplate` regexes (`SlotExtractor`).
+  - Generates parameterized execution plans that execute on unseen parameter values without invoking an LLM, wired directly into `@step`, `LangGraph`, `AgentLoop`, and `AgentOrchestrator`.
+- **Shadow Verification & Auto-Promotion (`ShadowVerificationRunner`)**:
+  - Runs compiled `ProcedureIR`s silently in `SHADOW` mode alongside live handlers, verifies structural output equivalence, promotes to `ACTIVE` after `min_shadow_passes`, and auto-suspends immediately on output drift.
 - **Independent Functional Verifier (`IndependentVerifier`)**:
   - Automatically runs compiled IR plans against holdout test suites and adversarial edge cases.
   - Computes pass rate, adversarial resistance, and produces cryptographic `VerificationEvidence`.
@@ -133,17 +135,14 @@ flowchart TD
 
 ---
 
-### Feature 2: Subprocess Execution Sandbox (`execution/isolated.py`, `execution/repl.py`)
+### Feature 2: OS/Resource-Hardened Subprocess Execution Sandbox (`execution/isolated.py`, `execution/repl.py`)
 
 - **Process-Level Clean-Room Isolation**:
-  - Untrusted code and compiled procedures execute in separate isolated Python subprocesses (`python -I`).
-  - No shared memory object graph with the host application.
-- **Hard Process Termination**:
-  - Subprocess timeouts trigger process group signals (`SIGTERM` followed by immediate `SIGKILL` via `os.killpg`).
-  - Prevents runaway CPU loops, zombie processes, or background threads from leaking.
-- **Ambient Secret Scrubbing**:
-  - Strips environment variables matching sensitive security prefixes (`AWS_`, `OPENAI_`, `SEMANTIC_HARNESS_`, `KEY`, `TOKEN`, `PASSWORD`, `SECRET`).
-  - Prevents untrusted scripts from exfiltrating host credentials.
+  - Untrusted code, compiled procedures, and `CodeActStrategy` (`isolated_execution=True`) execute in separate isolated Python subprocesses (`python -I`) with persistent JSON-safe locals across steps.
+- **`SandboxPolicy` Hardening**:
+  - Enforces POSIX `rlimit` bounds (`max_cpu_seconds`, `max_memory_mb`, `max_open_files`), truncates stdout/stderr (`max_output_bytes`), blocks outbound socket connections when `allow_network=False`, and supports optional `macos_sandbox` (`sandbox-exec`) and `docker` container backends.
+- **Hard Process Termination & Ambient Secret Scrubbing**:
+  - Subprocess timeouts trigger process group termination (`SIGKILL` via `os.killpg`) and strip sensitive security prefixes (`AWS_`, `OPENAI_`, `SEMANTIC_HARNESS_`, `KEY`, `TOKEN`, `PASSWORD`, `SECRET`).
 
 ---
 
@@ -178,16 +177,19 @@ flowchart TD
 
 ---
 
-### Feature 5: Framework Integrations: LangGraph & MCP (`adapters/`)
+### Feature 5: Ecosystem Adapters, MCP Transports & Drop-In Gateways (`adapters/`, `integrations/`)
 
-- **LangGraph Adapter (`adapters/langgraph.py`)**:
-  - `ProceduralNodeInterceptor` and `wrap_langgraph_node` for synchronous and asynchronous LangGraph node functions.
-  - Intercepts state queries, checks procedural memory for verified plans, and bypasses expensive node LLM inference on cache hits.
-  - Automatically captures state trajectories on cache misses for parameter induction.
-- **Model Context Protocol (MCP 2026-07-28) Adapter (`adapters/mcp.py`)**:
+- **Connectable MCP Server & Guard Proxy (`adapters/mcp.py`, `adapters/mcp_server.py`)**:
   - Compliant with official MCP specifications (`2024-11-05`, `2025-03-26`, `2026-07-28`) with automated version negotiation.
-  - Sanitizes external tool descriptions to defeat prompt injection vectors (`Ignore previous instructions`, `DAN mode`).
-  - Enforces tool name regex (`^[a-zA-Z0-9_-]{1,64}$`), validates parameter JSON schemas, and evaluates per-call permissions and policy authorization.
+  - `MCPServerRuntime.serve_stdio()` and `create_mcp_asgi_app()` (`POST /mcp` Streamable HTTP) expose verified `pure`/`read` `ProcedureIR`s as zero-token MCP tools (`expose_procedural_memory()`).
+  - `MCPProxy` sits in front of upstream MCP servers (stdio/HTTP), quarantines prompt-injected tool descriptions (`Ignore previous instructions`, `DAN mode`), enforces Cedar/OPA/Local policies, and caches safe reads.
+- **1-Line SDK Wrappers & OpenAI HTTP Proxy (`integrations/sdk_wrappers.py`, `integrations/proxy.py`)**:
+  - `wrap(OpenAI())`, `wrap(Anthropic())`, and `SemanticHarnessLiteLLMCallback` provide instant C2C schema healing and zero-token reuse.
+  - OpenAI-compatible HTTP proxy (`semantic-harness proxy --port 8787`) serves `/v1/chat/completions` with zero application code changes.
+- **LangGraph Adapter (`adapters/langgraph.py`)**:
+  - `ProceduralNodeInterceptor` and `wrap_langgraph_node` (sync & async) with `SlotExtractor`, `ProcedureIR` execution, and `shadow_mode`.
+- **TypeScript Ecosystem Adapters (`npm/src/adapters/`)**:
+  - Drop-in **Vercel AI SDK** `LanguageModelV1Middleware` (`createSemanticHarnessMiddleware`), `MCPAdapter`, `MCPProxy`, and `expressSemanticHarness`.
 
 ---
 
@@ -229,25 +231,20 @@ flowchart TD
 
 ### Feature 8: OpenTelemetry GenAI Observability & Mission Control (`telemetry/`, `visualization/`)
 
-- **OpenTelemetry Semantic Conventions (`telemetry/tracing.py`)**:
-  - Standard `gen_ai.*` span attributes:
-    - `gen_ai.procedure.id`, `gen_ai.procedure.version`, `gen_ai.procedure.tenant_id`
-    - `gen_ai.procedure.side_effect`
-    - `gen_ai.decision.reused`, `gen_ai.decision.status`, `gen_ai.decision.rejection_reason`
-    - `gen_ai.tokens.bypassed`, `gen_ai.cost.avoided_usd`, `gen_ai.latency.saved_ms`
-    - `gen_ai.verifier.passed`, `gen_ai.verifier.holdout_count`
-- **Mission Control Web Dashboard (`visualization/dashboard.py`)**:
-  - Google Material 3 / DeepMind dark-mode interface.
-  - Real-time tokenomics monitoring, cluster/storage status, interactive knowledge graph visualizer, and live turn simulator.
+- **OpenTelemetry SDK Bridge & GenAI Conventions (`telemetry/tracing.py`)**:
+  - Mirrors spans directly to `opentelemetry-api` / `opentelemetry-sdk` (`configure_otlp_exporter()`) with `gen_ai.procedure.*`, `gen_ai.decision.*`, `gen_ai.tokens.bypassed`, `gen_ai.cost.avoided_usd`, and `gen_ai.verifier.*` attributes.
+- **Mission Control Dashboard & CRUD API (`visualization/dashboard.py`)**:
+  - Authenticated procedural CRUD (`GET /api/procedures`, `POST /api/procedures/promote`, `POST /api/procedures/revoke`, `DELETE /api/procedures/<hash>`) + live `PreconditionFuzzer` runner.
+- **Developer Onboarding CLI (`cli.py`)**:
+  - `semantic-harness doctor`, `init`, `replay <trace.jsonl>`, `mcp serve`, `mcp proxy`, `proxy`, `roi`, `hardware`, `cache`, `metrics`, and `dashboard`.
 - **Enterprise Drop-In Middleware**:
-  - FastAPI / Starlette: `SemanticHarnessMiddleware` and `@procedural_route`
-  - Node.js Express: `expressSemanticHarness` middleware emitting standard `X-Semantic-Harness-*` headers.
+  - FastAPI / Starlette (`SemanticHarnessMiddleware`, `@procedural_route`), Node.js Express (`expressSemanticHarness`), and Vercel AI SDK (`createSemanticHarnessMiddleware`).
 
 ---
 
 ## 3. Product Comparison: Semantic Harness vs. Conventional Agent Frameworks
 
-| Dimension | LangGraph / CrewAI / AutoGen | Prompt Caches (Redis / GPTCache) | **Semantic Harness (v0.4.0)** |
+| Dimension | LangGraph / CrewAI / AutoGen | Prompt Caches (Redis / GPTCache) | **Semantic Harness (v0.5.0)** |
 | :--- | :--- | :--- | :--- |
 | **Primary Focus** | Workflow orchestration & prompt chaining | Exact text prompt / response caching | **Verified Procedural Compilation & Execution** |
 | **Token Reduction** | 0% (re-invokes LLM on every turn) | High for exact text; 0% for parameterized tasks | **60% to 100% via generalized IR parameter induction** |

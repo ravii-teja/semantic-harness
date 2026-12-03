@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from semantic_harness.compiler.slot_extractor import ParameterTemplate, SlotExtractor
 from semantic_harness.core.ir import (
     ExecutionPolicy,
     PostconditionContract,
@@ -59,8 +60,17 @@ class AgentTrace:
 class TrajectoryCompiler:
     """Compiles recorded agent traces into generalized, executable ProcedureIR."""
 
-    def __init__(self, isolated_executor: IsolatedExecutor | None = None) -> None:
+    def __init__(
+        self,
+        isolated_executor: IsolatedExecutor | None = None,
+        slot_extractor: SlotExtractor | None = None,
+        lifecycle_manager: Any = None,
+    ) -> None:
+        from semantic_harness.core.lifecycle import LifecycleManager
+
         self.executor = isolated_executor or IsolatedExecutor(default_timeout=5.0)
+        self.slot_extractor = slot_extractor or SlotExtractor()
+        self.lifecycle_manager = lifecycle_manager or LifecycleManager()
 
     def _induce_parameters(
         self,
@@ -170,7 +180,14 @@ class TrajectoryCompiler:
             lifecycle=ProcedureLifecycle.COMPILED,
         )
         ir.compute_digest()
+        # Induce natural-language slot template if task_intent embeds literal inputs
+        if trace.task_intent and trace.inputs:
+            self.slot_extractor.induce_template(proc_id, trace.task_intent, trace.inputs)
         return ir
+
+    def induce_nl_template(self, ir: ProcedureIR, intent_text: str, inputs: dict[str, Any]) -> ParameterTemplate:
+        """Induce and register a ParameterTemplate for natural-language matching."""
+        return self.slot_extractor.induce_template(ir.procedure_id, intent_text, inputs)
 
     def _resolve_template(self, template: Any, scope: dict[str, Any]) -> Any:
         """Resolve parameter placeholders (${var}) using current scope."""
@@ -202,8 +219,18 @@ class TrajectoryCompiler:
         ir: ProcedureIR,
         inputs: dict[str, Any],
         tool_dispatcher: Callable[[str, dict[str, Any]], Any] | None = None,
+        enforce_lifecycle: bool = False,
+        allow_mutations: bool = False,
     ) -> Any:
         """Execute a compiled ProcedureIR on unseen parameter inputs without an LLM."""
+        if enforce_lifecycle and not self.lifecycle_manager.is_executable(ir):
+            raise RuntimeError(
+                f"Procedure '{ir.procedure_id}' is not executable in lifecycle state '{ir.lifecycle.value}'"
+            )
+        if not ir.side_effect.allows_automated_reuse and not allow_mutations and enforce_lifecycle:
+            raise RuntimeError(
+                f"Procedure '{ir.procedure_id}' denied automated reuse for side_effect '{ir.side_effect.value}'"
+            )
         scope: dict[str, Any] = dict(inputs)
         last_result: Any = None
 

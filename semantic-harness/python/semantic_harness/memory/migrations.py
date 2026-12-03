@@ -4,6 +4,7 @@ Add new migrations as tuples: (version_int, sql_string)
 Apply with: MigrationManager(db_path).migrate()
 """
 from __future__ import annotations
+
 import sqlite3
 from typing import Any
 

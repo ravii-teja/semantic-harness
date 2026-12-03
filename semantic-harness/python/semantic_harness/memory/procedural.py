@@ -45,6 +45,7 @@ class ReuseExplanation:
     confidence: float = 0.0
     reasons: list[str] = field(default_factory=list)
     rejection_reason: str | None = None
+    extracted_params: dict[str, Any] = field(default_factory=dict)
 
     @property
     def is_reused(self) -> bool:
@@ -166,6 +167,9 @@ class CompiledProcedure:
     similarity: float = 1.0  # 1.0 for exact, or cosine score for fuzzy
     revoked: bool = False
     revocation_reason: str | None = None
+    ir_dict: dict[str, Any] | None = None
+    template_text: str | None = None
+    template_slots: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def procedure(self) -> Any:
@@ -387,6 +391,8 @@ class ProceduralMemory:
         self._cache: dict[str, CachedProcedure] = {}
         self.enable_fuzzy_search = enable_fuzzy_search
         self._vector_index = TurboQuantVectorIndex(dim=vector_dim)
+        from semantic_harness.compiler.slot_extractor import SlotExtractor
+        self._slot_extractor = SlotExtractor()
         self.persist_path = persist_path
         self.policy_engine = policy_engine
 
@@ -414,6 +420,9 @@ class ProceduralMemory:
             "revoked": proc.revoked,
             "revocation_reason": proc.revocation_reason,
             "parameters": proc.parameters,
+            "ir_dict": proc.ir_dict,
+            "template_text": proc.template_text,
+            "template_slots": proc.template_slots,
             "preconditions": {
                 "schema_fingerprint": proc.preconditions.schema_fingerprint,
                 "tool_signatures": proc.preconditions.tool_signatures,
@@ -431,6 +440,46 @@ class ProceduralMemory:
             "last_used": proc.last_used,
         }
 
+    def _dict_to_proc(self, item: dict[str, Any]) -> CompiledProcedure:
+        pre_dict = item.get("preconditions", {})
+        pre = ProcedurePrecondition(
+            schema_fingerprint=pre_dict.get("schema_fingerprint"),
+            tool_signatures=pre_dict.get("tool_signatures", {}),
+            env_keys=pre_dict.get("env_keys", []),
+            tenant_id=pre_dict.get("tenant_id"),
+            required_permissions=pre_dict.get("required_permissions", []),
+            environment_fingerprint=pre_dict.get("environment_fingerprint"),
+            side_effect_class=pre_dict.get("side_effect_class", "pure"),
+            min_confidence=pre_dict.get("min_confidence", 0.8),
+            min_success_count=pre_dict.get("min_success_count", 3),
+        )
+        proc = CompiledProcedure(
+            intent_hash=item["intent_hash"],
+            intent_text=item.get("intent_text", ""),
+            trajectory=item.get("trajectory"),
+            tenant_id=item.get("tenant_id", "__default__"),
+            parameters=item.get("parameters") or {},
+            preconditions=pre,
+            success_count=item.get("success_count", 0),
+            failure_count=item.get("failure_count", 0),
+            created_at=item.get("created_at", time.time()),
+            last_used=item.get("last_used", time.time()),
+            revoked=item.get("revoked", False),
+            revocation_reason=item.get("revocation_reason"),
+            ir_dict=item.get("ir_dict"),
+            template_text=item.get("template_text"),
+            template_slots=item.get("template_slots") or [],
+        )
+        if proc.template_text and proc.template_slots:
+            from semantic_harness.compiler.slot_extractor import ParameterTemplate, SlotSpec
+            tpl = ParameterTemplate(
+                procedure_id=proc.intent_hash,
+                template_text=proc.template_text,
+                slots=[SlotSpec(**s) for s in proc.template_slots],
+            )
+            self._slot_extractor.register(tpl)
+        return proc
+
     def _sync_from_storage(self) -> int:
         """Sync local memory cache from the underlying storage backend."""
         if not self.storage:
@@ -439,36 +488,10 @@ class ProceduralMemory:
             stored = self.storage.list_procedures()
             count = 0
             for item in stored.values():
-                h = item["intent_hash"]
-                pre_dict = item.get("preconditions", {})
-                pre = ProcedurePrecondition(
-                    schema_fingerprint=pre_dict.get("schema_fingerprint"),
-                    tool_signatures=pre_dict.get("tool_signatures", {}),
-                    env_keys=pre_dict.get("env_keys", []),
-                    tenant_id=pre_dict.get("tenant_id"),
-                    required_permissions=pre_dict.get("required_permissions", []),
-                    environment_fingerprint=pre_dict.get("environment_fingerprint"),
-                    side_effect_class=pre_dict.get("side_effect_class", "pure"),
-                    min_confidence=pre_dict.get("min_confidence", 0.8),
-                    min_success_count=pre_dict.get("min_success_count", 3),
-                )
-                proc = CompiledProcedure(
-                    intent_hash=h,
-                    intent_text=item.get("intent_text", ""),
-                    trajectory=item.get("trajectory"),
-                    tenant_id=item.get("tenant_id", "__default__"),
-                    parameters=item.get("parameters"),
-                    preconditions=pre,
-                    success_count=item.get("success_count", 0),
-                    failure_count=item.get("failure_count", 0),
-                    created_at=item.get("created_at", time.time()),
-                    last_used=item.get("last_used", time.time()),
-                    revoked=item.get("revoked", False),
-                    revocation_reason=item.get("revocation_reason"),
-                )
-                self._cache[h] = proc
+                proc = self._dict_to_proc(item)
+                self._cache[proc.intent_hash] = proc
                 if self.enable_fuzzy_search:
-                    self._vector_index.add(key=h, intent_text=proc.intent_text, procedure=proc.trajectory, metadata={"proc": proc})
+                    self._vector_index.add(key=proc.intent_hash, intent_text=proc.intent_text, procedure=proc.trajectory, metadata={"proc": proc})
                 count += 1
             return count
 
@@ -610,12 +633,22 @@ class ProceduralMemory:
         candidate: CompiledProcedure | None = None
         sim_score = 1.0
         matched_intent = None
+        extracted_params: dict[str, Any] = {}
 
         with self._lock:
             candidate = self._cache.get(h)
             if candidate:
                 matched_intent = candidate.intent_text
-            elif self.enable_fuzzy_search and len(self._vector_index) > 0:
+            else:
+                slot_match = self._slot_extractor.match(intent)
+                if slot_match is not None:
+                    tpl, extracted_params = slot_match
+                    candidate = self._cache.get(tpl.procedure_id)
+                    if candidate:
+                        sim_score = 0.99
+                        matched_intent = candidate.intent_text
+
+            if not candidate and self.enable_fuzzy_search and len(self._vector_index) > 0:
                 query = embedding if embedding is not None else intent
                 matches = self._vector_index.search(
                     query=query,
@@ -768,8 +801,9 @@ class ProceduralMemory:
             similarity_score=sim_score,
             matched_intent=matched_intent,
             confidence=candidate.confidence,
+            extracted_params=extracted_params or dict(candidate.parameters),
             reasons=[
-                "Exact or semantic intent match",
+                "Exact, parameterized template, or semantic intent match",
                 "Reliability thresholds satisfied",
                 "Preconditions, tool signatures, and schema invariants validated",
             ],
@@ -811,6 +845,109 @@ class ProceduralMemory:
             policy_engine=policy_engine,
         )
         return proc
+
+    def compile_ir(
+        self,
+        intent: str,
+        ir: Any,
+        inputs: dict[str, Any] | None = None,
+        schema_fingerprint: str | None = None,
+        tool_signatures: dict[str, str] | None = None,
+        env_keys: list[str] | None = None,
+        tenant_id: str | None = None,
+        min_confidence: float = 0.8,
+        min_success_count: int = 1,
+    ) -> CompiledProcedure:
+        """Compile and register a typed ProcedureIR along with an induced NL parameter template."""
+        from dataclasses import asdict
+        ir_dict = ir.to_dict() if hasattr(ir, "to_dict") else dict(ir)
+        resolved_tenant = tenant_id or getattr(ir, "owner_tenant", "__default__")
+        side_effect = ir.side_effect.value if hasattr(ir, "side_effect") else "pure"
+        req_perms = list(getattr(getattr(ir, "preconditions", None), "required_permissions", []) or [])
+
+        proc = self.compile(
+            intent=intent,
+            trajectory=ir_dict,
+            parameters=inputs or {},
+            schema_fingerprint=schema_fingerprint,
+            tool_signatures=tool_signatures,
+            env_keys=env_keys,
+            tenant_id=resolved_tenant,
+            required_permissions=req_perms,
+            side_effect_class=side_effect,
+            min_confidence=min_confidence,
+            min_success_count=min_success_count,
+        )
+        with self._lock:
+            proc.ir_dict = ir_dict
+            if inputs:
+                tpl = self._slot_extractor.induce_template(
+                    procedure_id=proc.intent_hash,
+                    intent_text=intent,
+                    inputs=inputs,
+                )
+                if tpl.slots:
+                    proc.template_text = tpl.template_text
+                    proc.template_slots = [asdict(s) for s in tpl.slots]
+            if self.storage:
+                self.storage.save_procedure(proc.intent_hash, self._proc_to_dict(proc))
+            elif self.persist_path:
+                self.save(self.persist_path)
+        return proc
+
+    def execute_reused(
+        self,
+        candidate: CompiledProcedure,
+        inputs: dict[str, Any] | None = None,
+        tool_dispatcher: Any = None,
+        compiler: Any = None,
+    ) -> Any:
+        """Execute a reused CompiledProcedure (runs ProcedureIR if compiled, else returns trajectory)."""
+        if candidate.ir_dict is not None:
+            from semantic_harness.compiler.trace_compiler import TrajectoryCompiler
+            from semantic_harness.core.ir import ProcedureIR
+
+            ir = ProcedureIR.from_dict(candidate.ir_dict)
+            comp = compiler or TrajectoryCompiler()
+            resolved_inputs = dict(candidate.parameters or {})
+            if inputs:
+                resolved_inputs.update(inputs)
+            return comp.execute_plan(
+                ir=ir,
+                inputs=resolved_inputs,
+                tool_dispatcher=tool_dispatcher,
+            )
+        return candidate.trajectory
+
+    def promote(self, intent_or_hash: str, min_successes: int = 3) -> bool:
+        """Promote a cached procedure to reliable/active status and clear non-admin suspension."""
+        with self._lock:
+            proc = self._cache.get(intent_or_hash) or self._cache.get(self._hash_intent(intent_or_hash))
+            if not proc or proc.revoked:
+                return False
+            if proc.success_count < max(min_successes, proc.preconditions.min_success_count):
+                proc.success_count = max(min_successes, proc.preconditions.min_success_count)
+            if proc.ir_dict is not None:
+                proc.ir_dict["lifecycle"] = "active"
+            if self.storage:
+                self.storage.save_procedure(proc.intent_hash, self._proc_to_dict(proc))
+            elif self.persist_path:
+                self.save(self.persist_path)
+            return True
+
+    def delete(self, intent_or_hash: str) -> bool:
+        """Delete a procedure from memory, vector index, and storage backend."""
+        with self._lock:
+            h = intent_or_hash if intent_or_hash in self._cache else self._hash_intent(intent_or_hash)
+            existed = h in self._cache
+            self._cache.pop(h, None)
+            if self.enable_fuzzy_search:
+                self._vector_index.remove(h)
+            if self.storage:
+                self.storage.delete_procedure(h)
+            elif self.persist_path and existed:
+                self.save(self.persist_path)
+            return existed
 
     def revoke(self, intent_or_hash: str, reason: str = "") -> bool:
         """Revoke a compiled procedure by intent or hash, guaranteeing no subsequent reuse (SH-009)."""
@@ -859,32 +996,13 @@ class ProceduralMemory:
                     self.save(self.persist_path)
 
     def save(self, filepath: str | None = None) -> None:
-        """Serialize all compiled procedures to disk (JSON)."""
+        """Serialize all compiled procedures (including tenant, security, IR, and templates) to disk."""
         target = filepath or self.persist_path
         if not target:
             raise ValueError("No filepath specified and persist_path is not set.")
 
         with self._lock:
-            data = []
-            for proc in self._cache.values():
-                item = {
-                    "intent_hash": proc.intent_hash,
-                    "intent_text": proc.intent_text,
-                    "trajectory": proc.trajectory,
-                    "parameters": proc.parameters,
-                    "preconditions": {
-                        "schema_fingerprint": proc.preconditions.schema_fingerprint,
-                        "tool_signatures": proc.preconditions.tool_signatures,
-                        "env_keys": proc.preconditions.env_keys,
-                        "min_confidence": proc.preconditions.min_confidence,
-                        "min_success_count": proc.preconditions.min_success_count,
-                    },
-                    "success_count": proc.success_count,
-                    "failure_count": proc.failure_count,
-                    "created_at": proc.created_at,
-                    "last_used": proc.last_used,
-                }
-                data.append(item)
+            data = [self._proc_to_dict(proc) for proc in self._cache.values()]
 
             dirname = os.path.dirname(os.path.abspath(target))
             if dirname:
@@ -906,25 +1024,7 @@ class ProceduralMemory:
 
             loaded_count = 0
             for item in data:
-                precond_dict = item.get("preconditions", {})
-                preconds = ProcedurePrecondition(
-                    schema_fingerprint=precond_dict.get("schema_fingerprint"),
-                    tool_signatures=precond_dict.get("tool_signatures", {}),
-                    env_keys=precond_dict.get("env_keys", []),
-                    min_confidence=precond_dict.get("min_confidence", 0.8),
-                    min_success_count=precond_dict.get("min_success_count", 3),
-                )
-                proc = CompiledProcedure(
-                    intent_hash=item["intent_hash"],
-                    intent_text=item["intent_text"],
-                    trajectory=item["trajectory"],
-                    parameters=item.get("parameters", {}),
-                    preconditions=preconds,
-                    success_count=item.get("success_count", 0),
-                    failure_count=item.get("failure_count", 0),
-                    created_at=item.get("created_at", time.time()),
-                    last_used=item.get("last_used", time.time()),
-                )
+                proc = self._dict_to_proc(item)
                 self._cache[proc.intent_hash] = proc
                 if self.enable_fuzzy_search:
                     self._vector_index.add(

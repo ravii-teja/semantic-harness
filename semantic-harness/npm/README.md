@@ -1,9 +1,10 @@
 # ⚡ Semantic Harness (TypeScript / Node.js)
 
+[![npm version](https://img.shields.io/npm/v/@ravii-teja/semantic-harness.svg?color=blue)](https://www.npmjs.com/package/@ravii-teja/semantic-harness)
 [![TypeScript](https://img.shields.io/badge/typescript-5.0+-3178C6.svg)]()
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-> TypeScript / Node.js implementation of Semantic Harness — C2C semantic validation, 3-tier memory engine, CodeAct REPL execution, and event-driven agent loop.
+> TypeScript / Node.js runtime (`v0.5.0`) for **Semantic Harness** — Vercel AI SDK `wrapLanguageModel` middleware, MCP `2026-07-28` server & guard proxy, `TrajectoryCompiler` + natural-language `SlotExtractor`, Zod C2C validation, Express middleware, TurboQuant PolarQuant indexing, and multi-tier agent memory.
 
 ---
 
@@ -17,11 +18,53 @@ npm install @ravii-teja/semantic-harness
 
 ## 🚀 Usage
 
-### 1. Zod-Powered C2C Semantic Validation
+### 1. Vercel AI SDK Middleware (`wrapLanguageModel`)
+
+```typescript
+import { createSemanticHarnessMiddleware, ProceduralMemory } from "@ravii-teja/semantic-harness";
+
+const memory = new ProceduralMemory<string>();
+const middleware = createSemanticHarnessMiddleware({
+  memory,
+  tenantId: "acme",
+});
+// Pass into Vercel AI SDK wrapLanguageModel({ model, middleware })
+```
+
+### 2. Trajectory Compiler & Natural-Language Slot Extraction
+
+```typescript
+import { TrajectoryCompiler } from "@ravii-teja/semantic-harness";
+
+const compiler = new TrajectoryCompiler();
+const ir = compiler.compile({
+  traceId: "tr_1",
+  taskIntent: "Fetch sales for North America",
+  inputs: { region: "North America" },
+  steps: [{ id: "s0", toolName: "query_db", toolArgs: { region: "North America" }, sideEffect: "read" }],
+  finalOutput: { revenue: 500 },
+});
+
+const match = compiler.slotExtractor.match("Fetch sales for Europe");
+if (match) {
+  await compiler.executePlan(ir, match.params, (tool, args) => runTool(tool, args));
+}
+```
+
+### 3. MCP Adapter & Guard Proxy
+
+```typescript
+import { MCPAdapter, MCPProxy } from "@ravii-teja/semantic-harness";
+
+const proxy = new MCPProxy(upstreamHandler);
+// Automatically quarantines prompt-injected tools and caches verified read calls
+```
+
+### 4. Zod-Powered C2C Semantic Validation & Express Middleware
 
 ```typescript
 import { z } from "zod";
-import { C2CSemantics } from "./src/semantics/c2c_semantics";
+import { C2CSemantics, expressSemanticHarness } from "@ravii-teja/semantic-harness";
 
 const PlanSchema = z.object({
   title: z.string(),
@@ -29,60 +72,26 @@ const PlanSchema = z.object({
   estimatedMinutes: z.number(),
 });
 
-const semantics = new C2CSemantics(PlanSchema);
-const validation = semantics.validate({
-  title: "Deploy Service",
-  steps: ["Build image", "Push to registry", "Apply Helm chart"],
-  estimatedMinutes: 15,
-});
-
-if (validation.isValid) {
-  console.log("Validated plan:", validation.data);
-} else {
-  console.log("Errors:", validation.errors);
-}
-```
-
-### 2. Multi-Tier Memory
-
-```typescript
-import { ShortTermMemory } from "./src/memory/short_term";
-import { LongTermMemory } from "./src/memory/long_term";
-import { ProceduralMemory } from "./src/memory/procedural";
-
-// Short-term conversation history
-const stm = new ShortTermMemory(10);
-stm.add({ role: "user", content: "What is our staging DB host?" });
-
-// Persistent long-term memory
-const ltm = new LongTermMemory();
-ltm.remember("staging_db", "staging-db.internal.net", 0.9);
-
-// Procedural cache for skipping repeated reasoning
-const proc = new ProceduralMemory();
-proc.cache("db_lookup", "staging", { host: "staging-db.internal.net" }, 1.0);
-```
-
-### 3. Agent Lifecycle & Event Bus
-
-```typescript
-import { Agent } from "./src/core/agent";
-import { EventBus } from "./src/core/events";
-
-const bus = new EventBus();
-bus.on("turn/start", (evt) => console.log("Turn started:", evt));
+const plan = C2CSemantics.validateAndMap(
+  {
+    title: "Deploy Service",
+    steps: ["Build image", "Push to registry", "Apply Helm chart"],
+    estimatedMinutes: 15,
+  },
+  PlanSchema
+);
 ```
 
 ---
 
-## 🧪 Building & Typechecking
+## 🧪 Building, Typechecking & Testing
 
 ```bash
-npx tsc --noEmit
+npm run typecheck && npm run build && npm test
 ```
 
 ---
 
 ## 📄 License
 
-MIT License. Designed & developed by Ravi Teja.
+MIT License. Copyright (c) 2026 Bankupalli Ravi Teja.

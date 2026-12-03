@@ -6,11 +6,13 @@
 # ⚡ Semantic Harness
 
 [![CI](https://github.com/ravii-teja/semantic-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/ravii-teja/semantic-harness/actions/workflows/ci.yml)
-[![PyPI version](https://img.shields.io/pypi/v/semantic-harness.svg?color=blue)](https://pypi.org/project/semantic-harness/0.2.6/)
+[![PyPI version](https://img.shields.io/pypi/v/semantic-harness.svg?color=blue)](https://pypi.org/project/semantic-harness/)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.19414309.svg)](https://zenodo.org/records/19414309)
 [![PyPI Downloads](https://img.shields.io/pypi/dm/semantic-harness.svg)](https://pypi.org/project/semantic-harness/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)]()
-[![Tests](https://img.shields.io/badge/tests-122%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/tests-222%20passed-brightgreen.svg)]()
+[![MCP](https://img.shields.io/badge/MCP-2026--07--28-blue.svg)]()
+[![OpenTelemetry](https://img.shields.io/badge/OTel-GenAI%20Conventions-blueviolet.svg)]()
 [![TypeScript](https://img.shields.io/badge/typescript-5.0+-3178C6.svg)]()
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -54,16 +56,16 @@
 
 ### 1. Install via pip
 
-Install the package directly from [**PyPI**](https://pypi.org/project/semantic-harness/0.2.5/):
+Install the package directly from [**PyPI**](https://pypi.org/project/semantic-harness/):
 
 ```bash
 pip install semantic-harness
 ```
 
-Or install with specific LLM provider extras:
+Or install with specific extras (`[mcp]`, `[otel]`, `[proxy]`, `[enterprise]`):
 ```bash
-# OpenAI / Azure
-pip install "semantic-harness[openai]"
+# OpenAI / Anthropic / MCP / OpenTelemetry / Proxy
+pip install "semantic-harness[openai,mcp,otel,proxy]"
 
 # Anthropic Claude
 pip install "semantic-harness[anthropic]"
@@ -119,6 +121,30 @@ res1 = analyze_review("Fast delivery and amazing customer support!")
 res2 = analyze_review("Fast delivery and amazing customer support!")
 ```
 
+### 1-Line Drop-In SDK Wrapper, Proxy & MCP Server (`v0.5.0`)
+
+```python
+from openai import OpenAI
+from semantic_harness import wrap
+
+# Wrap OpenAI / Anthropic clients directly for 0-token procedural reuse + C2C healing
+client = wrap(OpenAI())
+```
+
+```bash
+# 1. Verify environment readiness, hardware, sandbox & integrations
+semantic-harness doctor
+
+# 2. Estimate ROI directly on your existing JSONL agent logs
+semantic-harness replay ./session.jsonl --model gpt-4o
+
+# 3. Start an OpenAI-compatible HTTP caching proxy (OPENAI_BASE_URL=http://localhost:8787/v1)
+semantic-harness proxy --port 8787
+
+# 4. Serve compiled procedures as MCP tools (stdio or Streamable HTTP)
+semantic-harness mcp serve --transport stdio
+```
+
 ---
 
 ## 🎯 Closing the "Procedural Gap"
@@ -168,26 +194,35 @@ Until now, **nobody has solved the Procedural Gap**: why production agents re-re
 semantic-harness/
 ├── check.sh                  # One-command system check (Python + Examples)
 ├── install.sh                # Environment installer
-├── python/                   # Python Core Implementation
-│   ├── pyproject.toml        # Poetry / Flit / Pip configuration
+├── python/                   # Python Core Implementation (v0.5.0)
+│   ├── pyproject.toml        # Hatch / pip configuration (with py.typed)
 │   ├── README.md             # Python-specific documentation
 │   ├── semantic_harness/     # Core package
-│   │   ├── core/             # Agent, Events, Context Assembler
-│   │   ├── execution/        # CodeAct, Python REPL, Tools registry
-│   │   ├── guard/            # Loop guards (budget, repeat detection)
-│   │   ├── memory/           # STM, LTM (ACT-R SQLite), Procedural Memory
-│   │   ├── providers/        # LLM provider adapters
-│   │   ├── semantics/        # C2C validator, JSON extraction
-│   │   └── middleware.py     # @step decorator
-│   ├── examples/             # 4 runnable quickstart scripts
-│   └── tests/                # 98 unit and integration tests
-└── npm/                      # TypeScript / Node.js Implementation
+│   │   ├── adapters/         # LangGraph interceptor, MCP stdio/HTTP server & guard proxy
+│   │   ├── cloud/            # Multi-cloud drivers (GCP, AWS, Azure, Local)
+│   │   ├── compiler/         # TrajectoryCompiler (ProcedureIR) & NL SlotExtractor
+│   │   ├── core/             # Agent, Loop, ShadowVerification, Lifecycle, IR, Orchestrator
+│   │   ├── execution/        # IsolatedExecutor (rlimit/network block), CodeAct, PythonREPL
+│   │   ├── guard/            # PreconditionFuzzer & loop guards
+│   │   ├── integrations/     # wrap(OpenAI/Anthropic), LiteLLM callback, HTTP Proxy, FastAPI
+│   │   ├── memory/           # STM, LTM (ACT-R), ProceduralMemory, PolarQuant, Postgres KG
+│   │   ├── providers/        # OpenAI, Anthropic, Ollama, HF, MLX, PyTorch
+│   │   ├── security/         # RBAC, OIDC/JWKS, Cedar/OPA/Local policy engines
+│   │   ├── semantics/        # C2C validator, JSON extraction, context budget
+│   │   ├── telemetry/        # OpenTelemetry SDK bridge (GenAI conventions) & Prometheus
+│   │   ├── visualization/    # Mission Control Dashboard (CRUD + Graph + Fuzzer)
+│   │   └── middleware.py     # @step decorator & trace context
+│   ├── examples/             # Runnable quickstart scripts
+│   └── tests/                # 222+ unit and integration tests
+└── npm/                      # TypeScript / Node.js Implementation (v0.5.0)
     ├── package.json          # NPM package config
     ├── tsconfig.json         # TypeScript configuration
     └── src/                  # TypeScript implementation
-        ├── core/             # Agent, Events, Context
+        ├── adapters/         # Vercel AI SDK middleware, MCPAdapter & MCPProxy
+        ├── compiler/         # TrajectoryCompiler & SlotExtractor
+        ├── core/             # Agent, ProcedureIR, Express middleware, Tokenomics, Hardware
         ├── executor/         # REPL Executor
-        ├── memory/           # Memory tiers
+        ├── memory/           # Memory tiers & PolarQuant
         ├── semantics/        # Zod C2C validation
         └── strategies/       # CodeAct & Predict strategies
 ```
@@ -466,9 +501,13 @@ npm install @ravii-teja/semantic-harness
 
 ```typescript
 import { z } from "zod";
-import { C2CSemantics } from "./src/semantics/c2c_semantics";
-import { ShortTermMemory } from "./src/memory/short_term";
-import { LongTermMemory } from "./src/memory/long_term";
+import {
+  C2CSemantics,
+  ProceduralMemory,
+  createSemanticHarnessMiddleware,
+  MCPAdapter,
+  TrajectoryCompiler,
+} from "@ravii-teja/semantic-harness";
 
 // 1. Zod-powered C2C Validation
 const UserSchema = z.object({
@@ -477,20 +516,21 @@ const UserSchema = z.object({
   email: z.string().email(),
 });
 
-const semantics = new C2CSemantics(UserSchema);
-const validation = semantics.validate({
-  userId: 101,
-  username: "octocat",
-  email: "octocat@github.com",
+const user = C2CSemantics.validateAndMap(
+  { userId: 101, username: "octocat", email: "octocat@github.com" },
+  UserSchema
+);
+
+// 2. Vercel AI SDK Middleware (wrapLanguageModel)
+const memory = new ProceduralMemory<string>();
+const middleware = createSemanticHarnessMiddleware({
+  memory,
+  tenantId: "acme",
+  schema: UserSchema,
 });
-console.log("Is Valid:", validation.isValid);
 
-// 2. Memory Tier Usage
-const stm = new ShortTermMemory(10);
-stm.add({ role: "user", content: "Initialize deployment." });
-
-const ltm = new LongTermMemory();
-ltm.remember("cluster_config", "Production cluster is us-west-2", 0.9);
+// 3. Trajectory Compiler + Natural-Language Slot Extraction
+const compiler = new TrajectoryCompiler();
 ```
 
 ---
@@ -517,23 +557,17 @@ ltm.remember("cluster_config", "Production cluster is us-west-2", 0.9);
 
 ![Semantic Harness Empirical Benchmark Results](./docs/figures/semantic_harness_benchmark.png)
 
-Run the full system unit test suite (98 unit and integration tests):
+Run the full system unit test suite (222+ Python tests & 13 Node.js tests):
 
 ```bash
 cd semantic-harness/python
 pytest -v
 ```
 
-Run the scientific ablation benchmark (evaluates 5 configurations + distribution shifts across parameterized workloads):
-
-```bash
-python experiments/run_ablation.py --tasks 200
-```
-
-Typecheck TypeScript codebase:
+Run Node.js / TypeScript typecheck, build, and tests:
 ```bash
 cd semantic-harness/npm
-npx tsc --noEmit
+npm run typecheck && npm run build && npm test
 ```
 
 ---
@@ -558,17 +592,17 @@ If you use **Semantic Harness** or the **Chaos to Clarity (C2C)** cognitive midd
 @software{semantic-harness,
   author       = {Bankupalli, Ravi Teja},
   title        = {{semantic-harness: Cognitive Middleware and Procedural Acceleration Runtime for Autonomous AI Agents}},
-  month        = sep,
+  month        = dec,
   year         = 2026,
   publisher    = {Zenodo},
-  version      = {0.2.5},
+  version      = {0.5.0},
   doi          = {10.5281/zenodo.19414309},
   url          = {https://zenodo.org/records/19414309}
 }
 ```
 
 **APA Format:**
-> Bankupalli, R. T. (2026). *semantic-harness: Cognitive Middleware and Procedural Acceleration Runtime for Autonomous AI Agents* (Version 0.2.5) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.19414309
+> Bankupalli, R. T. (2026). *semantic-harness: Cognitive Middleware and Procedural Acceleration Runtime for Autonomous AI Agents* (Version 0.5.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.19414309
 
 ---
 

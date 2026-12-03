@@ -1,6 +1,6 @@
 {
   "name": "@ravii-teja/semantic-harness",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "description": "Cognitive middleware and procedural acceleration runtime for autonomous AI agents",
   "publishConfig": {
     "access": "public"

@@ -2,6 +2,29 @@
 
 All notable changes to **Semantic Harness** follow [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] — 2026-12-04
+
+### Added
+- **End-to-End Runtime Wiring & Natural-Language Compilation**:
+  - **`SlotExtractor` (`compiler.slot_extractor`)**: Induces typed natural-language regex templates (`${param}`) from recorded traces and extracts unseen parameter values in microseconds at 0 LLM tokens.
+  - **`ShadowVerificationRunner` (`core.shadow`)**: Live shadow equivalence verification (`Observe -> Compile -> Shadow -> Promote`) that validates compiled `ProcedureIR`s against live outputs before automated promotion to `ACTIVE` and suspends immediately on drift.
+  - **Connected Developer Entry Points**: Wired `TrajectoryCompiler`, `ProcedureIR`, `IsolatedExecutor`, `SlotExtractor`, and OTel `GenAIAttributes` directly into `@step` (`middleware.py`), `ProceduralNodeInterceptor` (`adapters.langgraph`), `AgentLoop` (`core.loop`), `AgentOrchestrator`, and `CodeActStrategy` (`isolated_execution=True` with JSON-safe persistent locals).
+  - **Full Persistence & IR APIs (`memory.procedural`)**: `ProceduralMemory.save()` and `load()` preserve tenant boundaries, permissions, side-effect classes, revocation metadata, compiled `ProcedureIR` dicts, and NL slot templates. Added `compile_ir()`, `execute_reused()`, `promote()`, and `delete()`.
+- **Connectable MCP Server & Guard Proxy (`adapters.mcp_server` & CLI `mcp`)**:
+  - Real `serve_stdio()` JSON-RPC 2.0 loop, `create_mcp_asgi_app()` Streamable HTTP transport with `AuthResolver`/API-key auth, `expose_procedural_memory()` exposing `pure`/`read` IRs as zero-token MCP tools, and `MCPProxy` quarantining prompt-injected tools while caching safe reads.
+- **One-Line SDK Wrappers & OpenAI-Compatible HTTP Proxy (`integrations.sdk_wrappers`, `integrations.proxy`)**:
+  - `wrap(client)`, `wrap_openai()`, `wrap_anthropic()`, and `SemanticHarnessLiteLLMCallback` for instant zero-token reuse and C2C structured output healing.
+  - OpenAI-compatible ASGI proxy (`semantic-harness proxy --port 8787`) serving `/v1/chat/completions`, `/v1/models`, `/health`, and `/metrics`.
+- **TypeScript SDK Ecosystem Parity (`npm/`)**:
+  - Added Vercel AI SDK `LanguageModelV1Middleware` (`createSemanticHarnessMiddleware`), `MCPAdapter` + `MCPProxy`, `ProcedureIR`, and `TrajectoryCompiler` + `SlotExtractor`.
+- **Native OpenTelemetry SDK Bridge & Hardened Sandbox**:
+  - `SemanticTracer` bridges directly to `opentelemetry-api` / `opentelemetry-sdk` with `configure_otlp_exporter()`.
+  - `IsolatedExecutor` enforces `SandboxPolicy` (POSIX CPU/memory/FD `rlimit`s, outbound socket blocking when `allow_network=False`, bounded output caps, and optional `macos_sandbox` / `docker` backends).
+- **Onboarding CLI & Dashboard CRUD**:
+  - Added `semantic-harness doctor`, `init`, `replay <trace.jsonl>`, `mcp serve/proxy`, and `proxy`.
+  - Added authenticated CRUD endpoints (`GET /api/procedures`, `POST /api/procedures/promote`, `POST /api/procedures/revoke`, `DELETE /api/procedures/<hash>`) and interactive controls to Mission Control Dashboard.
+  - Added PEP 561 `py.typed` marker and `[mcp]`, `[otel]`, `[proxy]` extras in `pyproject.toml`.
+
 ## [0.4.0] — 2026-11-15
 
 ### Added

@@ -13,7 +13,6 @@ import http.server
 import json
 import socketserver
 import threading
-import time
 import webbrowser
 from typing import Any, Optional
 
@@ -95,6 +94,7 @@ def generate_dashboard_html(
                     "failure": p.failure_count,
                     "rate": f"{rate:.1f}%",
                     "reliable": p.is_reliable,
+                    "revoked": p.revoked,
                     "fingerprint": p.preconditions.schema_fingerprint or "None",
                 })
     if not proc_items:
@@ -338,6 +338,7 @@ def generate_dashboard_html(
                 <th>Success / Fail</th>
                 <th>Rate</th>
                 <th>Status</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -346,7 +347,12 @@ def generate_dashboard_html(
                 <td class="mono">{item["hash"][:12]}...</td>
                 <td class="mono">{item["success"]} / {item["failure"]}</td>
                 <td class="mono">{item["rate"]}</td>
-                <td><span style="color: {'#1e8e3e' if item['reliable'] else '#e37400'}; font-weight: 600;">{'RELIABLE' if item['reliable'] else 'WARMING'}</span></td>
+                <td><span style="color: {'#d93025' if item.get('revoked') else ('#1e8e3e' if item['reliable'] else '#e37400')}; font-weight: 600;">{'REVOKED' if item.get('revoked') else ('RELIABLE' if item['reliable'] else 'WARMING')}</span></td>
+                <td>
+                  <button onclick="manageProc('promote', '{item['hash']}')" style="padding:3px 8px; border-radius:4px; border:1px solid var(--md-outline); background:#fff; cursor:pointer; font-size:0.72rem; margin-right:4px;">Promote</button>
+                  <button onclick="manageProc('revoke', '{item['hash']}')" style="padding:3px 8px; border-radius:4px; border:1px solid #f28b82; color:#c5221f; background:#fff; cursor:pointer; font-size:0.72rem; margin-right:4px;">Revoke</button>
+                  <button onclick="manageProc('delete', '{item['hash']}')" style="padding:3px 8px; border-radius:4px; border:1px solid var(--md-outline); color:#5f6368; background:#fff; cursor:pointer; font-size:0.72rem;">Delete</button>
+                </td>
               </tr>''' for item in proc_items)}
             </tbody>
           </table>
@@ -764,6 +770,33 @@ def generate_dashboard_html(
       alert("Prometheus metrics copied to clipboard!");
     }}
 
+    async function manageProc(action, hash) {{
+      const params = new URLSearchParams(window.location.search);
+      const key = params.get("key");
+      const headers = {{"Content-Type": "application/json"}};
+      if (key) headers["X-Semantic-Harness-Key"] = key;
+      try {{
+        let resp;
+        if (action === "delete") {{
+          resp = await fetch("/api/procedures/" + encodeURIComponent(hash), {{method: "DELETE", headers}});
+        }} else {{
+          resp = await fetch("/api/procedures/" + action, {{
+            method: "POST",
+            headers,
+            body: JSON.stringify({{intent_or_hash: hash, reason: "Dashboard operator action"}})
+          }});
+        }}
+        if (resp.ok) {{
+          window.location.reload();
+        }} else {{
+          const data = await resp.json();
+          alert("Action failed: " + (data.error || resp.status));
+        }}
+      }} catch (err) {{
+        alert("Request error: " + err);
+      }}
+    }}
+
     async function runFuzzerTest() {{
       const statusEl = document.getElementById("fuzzerStatus");
       const outEl = document.getElementById("fuzzerOutput");
@@ -974,8 +1007,99 @@ class DashboardHandler(http.server.SimpleHTTPRequestHandler):
                 cache_hit_rate=hit_rate,
             )
             self.wfile.write(json.dumps(savings).encode("utf-8"))
+        elif self.path == "/api/procedures":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            mem = self.dashboard_server.procedural
+            items = []
+            if mem is not None:
+                for p in mem.get_all():
+                    items.append({
+                        "intent_hash": p.intent_hash,
+                        "intent_text": p.intent_text,
+                        "tenant_id": p.tenant_id,
+                        "success_count": p.success_count,
+                        "failure_count": p.failure_count,
+                        "confidence": p.confidence,
+                        "is_reliable": p.is_reliable,
+                        "revoked": p.revoked,
+                        "revocation_reason": p.revocation_reason,
+                        "side_effect_class": p.side_effect_class,
+                    })
+            self.wfile.write(json.dumps({"procedures": items, "count": len(items)}).encode("utf-8"))
         else:
             self.send_error(404, "Endpoint not found")
+
+    def _read_json_body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length <= 0:
+            return {}
+        raw = self.rfile.read(length).decode("utf-8", errors="replace")
+        return json.loads(raw) if raw else {}
+
+    def _send_json(self, status_code: int, payload: dict[str, Any]) -> None:
+        self.send_response(status_code)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(payload).encode("utf-8"))
+
+    def do_POST(self) -> None:
+        if not self._is_authorized():
+            self._send_json(401, {"error": "Unauthorized: valid API key required"})
+            return
+
+        mem = self.dashboard_server.procedural
+        if mem is None:
+            self._send_json(400, {"error": "No ProceduralMemory attached to DashboardServer"})
+            return
+
+        try:
+            body = self._read_json_body()
+        except Exception as exc:  # noqa: BLE001
+            self._send_json(400, {"error": f"Invalid JSON: {exc}"})
+            return
+
+        target = str(body.get("intent_or_hash", "")).strip()
+        if not target:
+            self._send_json(400, {"error": "Missing 'intent_or_hash'"})
+            return
+
+        if self.path == "/api/procedures/revoke":
+            ok = mem.revoke(target, reason=str(body.get("reason", "Revoked via dashboard")))
+            if not ok:
+                self._send_json(404, {"error": f"Procedure '{target}' not found"})
+                return
+            self._send_json(200, {"status": "revoked", "intent_or_hash": target})
+        elif self.path == "/api/procedures/promote":
+            ok = mem.promote(target, min_successes=int(body.get("min_successes", 3)))
+            if not ok:
+                self._send_json(404, {"error": f"Procedure '{target}' not found or already revoked"})
+                return
+            self._send_json(200, {"status": "promoted", "intent_or_hash": target})
+        else:
+            self._send_json(404, {"error": "Endpoint not found"})
+
+    def do_DELETE(self) -> None:
+        if not self._is_authorized():
+            self._send_json(401, {"error": "Unauthorized: valid API key required"})
+            return
+
+        mem = self.dashboard_server.procedural
+        if mem is None:
+            self._send_json(400, {"error": "No ProceduralMemory attached to DashboardServer"})
+            return
+
+        prefix = "/api/procedures/"
+        if self.path.startswith(prefix):
+            target = self.path[len(prefix):].split("?", 1)[0].strip()
+            ok = mem.delete(target)
+            if not ok:
+                self._send_json(404, {"error": f"Procedure '{target}' not found"})
+                return
+            self._send_json(200, {"status": "deleted", "intent_or_hash": target})
+        else:
+            self._send_json(404, {"error": "Endpoint not found"})
 
     def log_message(self, format: str, *args: Any) -> None:
         # Suppress routine GET logging for quiet operation

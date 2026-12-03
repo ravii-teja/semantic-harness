@@ -1,5 +1,6 @@
 """Context budget manager — ensures prompts fit within model context limits."""
 from __future__ import annotations
+
 from typing import Any
 
 

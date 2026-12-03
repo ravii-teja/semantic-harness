@@ -8,12 +8,9 @@ from __future__ import annotations
 import random
 import string
 from dataclasses import dataclass, field
-from typing import Any
 
 from semantic_harness.memory.procedural import (
     ProceduralMemory,
-    ProcedurePrecondition,
-    ReuseStatus,
 )
 
 
